@@ -22,6 +22,11 @@ db.exec(`
         labels TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS codes_activation (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT UNIQUE,
+        utilise INTEGER DEFAULT 0
+    );
 `);
 
 const count = db.prepare('SELECT COUNT(*) as c FROM users').get();
@@ -30,6 +35,14 @@ if (count.c === 0) {
     db.prepare("INSERT INTO users (nom, email, mot_de_passe, role) VALUES (?,?,?,?)").run('Ahmad', 'ahmad@securetask.ma', 'password123', 'Ingenieur SSI');
     db.prepare("INSERT INTO users (nom, email, mot_de_passe, role) VALUES (?,?,?,?)").run('Sara', 'sara@securetask.ma', 'password123', 'Ingenieur SSI');
     db.prepare("INSERT INTO users (nom, email, mot_de_passe, role) VALUES (?,?,?,?)").run('Laila', 'laila@securetask.ma', 'password123', 'Observateur');
+}
+
+const countCodes = db.prepare('SELECT COUNT(*) as c FROM codes_activation').get();
+if (countCodes.c === 0) {
+    db.prepare("INSERT INTO codes_activation (code) VALUES (?)").run('SECU-TASK-2024');
+    db.prepare("INSERT INTO codes_activation (code) VALUES (?)").run('ANAS-BENA-0001');
+    db.prepare("INSERT INTO codes_activation (code) VALUES (?)").run('ADMI-NIST-1234');
+    db.prepare("INSERT INTO codes_activation (code) VALUES (?)").run('MARR-OCCO-2025');
 }
 
 module.exports = (req, res) => {
@@ -49,6 +62,37 @@ module.exports = (req, res) => {
                 return res.json({ success: true, user: { id: user.id, nom: user.nom, email: user.email, role: user.role } });
             }
             return res.status(401).json({ success: false, message: 'Email ou mot de passe incorrect' });
+        }
+
+        if (url.includes('/register') && method === 'POST') {
+            const { nom, email, password, code } = req.body;
+
+            if (!nom || !email || !password || !code) {
+                return res.status(400).json({ success: false, message: 'Tous les champs sont obligatoires.' });
+            }
+            if (password.length < 6) {
+                return res.status(400).json({ success: false, message: 'Mot de passe trop court (6 caractères min).' });
+            }
+
+            const activation = db.prepare('SELECT * FROM codes_activation WHERE code = ?').get(code.toUpperCase());
+            if (!activation) {
+                return res.status(403).json({ success: false, message: "Code d'activation invalide." });
+            }
+            if (activation.utilise === 1) {
+                return res.status(403).json({ success: false, message: 'Ce code a déjà été utilisé.' });
+            }
+
+            const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+            if (existing) {
+                return res.status(409).json({ success: false, message: 'Cet email est déjà utilisé.' });
+            }
+
+            db.prepare('INSERT INTO users (nom, email, mot_de_passe, role) VALUES (?,?,?,?)')
+              .run(nom, email, password, 'Utilisateur');
+
+            db.prepare('UPDATE codes_activation SET utilise = 1 WHERE code = ?').run(code.toUpperCase());
+
+            return res.json({ success: true, message: 'Compte créé avec succès.' });
         }
 
         if (url.includes('/taches') && method === 'GET' && !url.match(/\/taches\/\d+/)) {
@@ -74,51 +118,6 @@ module.exports = (req, res) => {
             const id = url.split('/').pop();
             db.prepare('DELETE FROM taches WHERE id = ?').run(id);
             return res.json({ success: true });
-        }
-        
-        if (url.includes('/register') && method === 'POST') {
-    const { nom, email, password } = req.body;
-
-    // Vérifications
-    if (!nom || !email || !password) {
-        return res.status(400).json({ success: false, message: 'Tous les champs sont obligatoires.' });
-    }
-    if (password.length < 6) {
-        return res.status(400).json({ success: false, message: 'Mot de passe trop court (6 caractères min).' });
-    }
-
-    // Vérifier si l'email existe déjà
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
-    if (existing) {
-        return res.status(409).json({ success: false, message: 'Cet email est déjà utilisé.' });
-    }
-
-    // Insérer le nouvel utilisateur
-    db.prepare('INSERT INTO users (nom, email, mot_de_passe, role) VALUES (?,?,?,?)')
-      .run(nom, email, password, 'Utilisateur');
-
-    return res.json({ success: true, message: 'Compte créé avec succès.' });
-}
-
-        if (url.includes('/register') && method === 'POST') {
-            const { nom, email, password } = req.body;
-
-            if (!nom || !email || !password) {
-                return res.status(400).json({ success: false, message: 'Tous les champs sont obligatoires.' });
-            }
-            if (password.length < 6) {
-                return res.status(400).json({ success: false, message: 'Mot de passe trop court (6 caractères min).' });
-            }
-
-            const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
-            if (existing) {
-                return res.status(409).json({ success: false, message: 'Cet email est déjà utilisé.' });
-            }
-
-            db.prepare('INSERT INTO users (nom, email, mot_de_passe, role) VALUES (?,?,?,?)')
-              .run(nom, email, password, 'Utilisateur');
-
-            return res.json({ success: true, message: 'Compte créé avec succès.' });
         }
 
         if (url.includes('/users') && method === 'GET') {
